@@ -1,10 +1,18 @@
 import AppKit
 
-/// The BetterShot icon, drawn in code (the app has no icon file yet): a blue-violet rounded square with a white
-/// camera viewfinder. It is what the Dock, ⌘Tab, alerts and the About panel show.
+/// The BetterShot icon that the Dock, ⌘Tab, alerts and the About panel show. It is `Resources/AppIcon.icns`,
+/// which `scripts/bundle.sh` puts in the app bundle. Outside a bundle (`swift run`) there is no such file, so a
+/// plain stand-in is drawn in code: a blue-violet rounded square with a white camera viewfinder.
 @MainActor
 enum AppIcon {
     static func makeImage() -> NSImage {
+        if let url = Bundle.main.url(forResource: "AppIcon", withExtension: "icns"), let image = NSImage(contentsOf: url) {
+            return image
+        }
+        return drawnStandIn()
+    }
+
+    private static func drawnStandIn() -> NSImage {
         let side: CGFloat = 512
         let image = NSImage(size: NSSize(width: side, height: side), flipped: false) { rect in
             let body = rect.insetBy(dx: 40, dy: 40) // the margin macOS icons leave around the tile
