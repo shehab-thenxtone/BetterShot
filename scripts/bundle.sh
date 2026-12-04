@@ -7,8 +7,15 @@ CONFIG="${1:-release}"
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 APP="$ROOT/build/BetterShot.app"
 BUNDLE_ID="com.bettershot.app"
-# Set SIGN_IDENTITY to a stable dev certificate to keep Screen Recording permission across rebuilds.
-SIGN_IDENTITY="${SIGN_IDENTITY:--}"
+# A stable signing identity keeps the Screen Recording permission across rebuilds (ad-hoc signatures change every build).
+# Uses $SIGN_IDENTITY if set; otherwise the first valid code-signing certificate in the keychain; otherwise ad-hoc ("-").
+if [ -z "${SIGN_IDENTITY:-}" ]; then
+    SIGN_IDENTITY="$(security find-identity -v -p codesigning 2>/dev/null | sed -n 's/^ *1) \([0-9A-F]\{40\}\) .*/\1/p')"
+    SIGN_IDENTITY="${SIGN_IDENTITY:--}"
+fi
+if [ "$SIGN_IDENTITY" = "-" ]; then
+    echo "warning: signing ad-hoc; Screen Recording permission will need re-granting after each rebuild" >&2
+fi
 
 cd "$ROOT"
 swift build -c "$CONFIG"
