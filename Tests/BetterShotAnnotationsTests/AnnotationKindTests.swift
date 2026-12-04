@@ -35,6 +35,19 @@ struct AnnotationKindTests {
         #expect(large.width > small.width && large.height > small.height)
     }
 
+    @Test func textBoundsFollowTheFont() {
+        let sentence = "The quick brown fox"
+        let proportional = AnnotationKind.text(sentence, origin: .zero, fontSize: 20, fontName: "HelveticaNeue").bounds
+        let monospaced = AnnotationKind.text(sentence, origin: .zero, fontSize: 20, fontName: "Courier").bounds
+        #expect(proportional.width != monospaced.width)
+    }
+
+    @Test func resizingTextKeepsItsFont() {
+        let text = AnnotationKind.text("A", origin: .zero, fontSize: 10, fontName: "Courier-Bold")
+        let resized = text.transformed(from: CGRect(x: 0, y: 0, width: 10, height: 10), to: CGRect(x: 0, y: 0, width: 20, height: 20))
+        #expect(resized == .text("A", origin: .zero, fontSize: 20, fontName: "Courier-Bold"))
+    }
+
     @Test func multilineTextIsTallerThanSingleLine() {
         let one = AnnotationKind.text("Hi", origin: .zero, fontSize: 16).bounds
         let two = AnnotationKind.text("Hi\nthere", origin: .zero, fontSize: 16).bounds

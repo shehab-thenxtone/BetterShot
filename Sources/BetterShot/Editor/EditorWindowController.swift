@@ -9,7 +9,7 @@ import UniformTypeIdentifiers
 @MainActor
 final class EditorWindowController: NSObject, NSWindowDelegate {
     private static let toolbarHeight: CGFloat = 53
-    private static let minimumSize = CGSize(width: 900, height: 420)
+    private static let minimumSize = CGSize(width: 1040, height: 420) // wide enough for the Text tool's font controls
 
     private let model: EditorModel
     private let folderStore: any SaveFolderStoring
@@ -44,6 +44,7 @@ final class EditorWindowController: NSObject, NSWindowDelegate {
     }
 
     func show() {
+        if let window { DockPresence.track(window) } // Dock icon and ⌘Tab entry while the editor is open
         NSApp.activate(ignoringOtherApps: true)
         window?.makeKeyAndOrderFront(nil)
     }

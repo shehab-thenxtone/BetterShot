@@ -78,16 +78,66 @@ final class EditorModel {
         selectedAnnotation?.style ?? toolStyles.style(for: tool)
     }
 
-    /// Text size follows the line-weight control (there is no separate font-size control in the reference toolbar).
-    static func fontSize(for weight: AnnotationStyle.LineWeight) -> CGFloat {
-        switch weight {
-        case .thin: 14
-        case .medium: 18
-        case .thick: 28
+    /// The font and size the Text tool uses: shown in the toolbar, applied to new text and to the selected text.
+    /// Selecting placed text loads its font here, so the controls always describe what a change would affect.
+    var textFont: (name: String, size: CGFloat) {
+        let style = toolStyles.style(for: .text)
+        return (style.fontName, style.fontSize)
+    }
+
+    /// True while the canvas has a text field open. Font changes then wait for the field to close (it commits
+    /// the whole edit as one undo step) instead of rewriting the text underneath it.
+    @ObservationIgnored var isEditingText = false
+
+    /// Whether the toolbar should offer font controls: the Text tool is active, or placed text is selected.
+    var showsTextControls: Bool {
+        if tool == .text { return true }
+        if case .text = selectedAnnotation?.kind { return true }
+        return false
+    }
+
+    /// Whether the toolbar should offer an opacity control (marker and text highlighter, placed or about to be).
+    var showsOpacityControl: Bool {
+        if let kind = selectedAnnotation?.kind {
+            switch kind {
+            case .marker, .textHighlight: return true
+            default: break
+            }
         }
+        return tool.usesOpacityControl
     }
 
     func flattened() -> CGImage? { state.flattened() }
+
+    // MARK: Text font
+
+    /// Changes the font and/or size: for the Text tool from now on, and for the selected text if there is any.
+    func setTextFont(name: String? = nil, size: CGFloat? = nil) {
+        let current = toolStyles.style(for: .text)
+        let updated = current.updating(fontName: name, fontSize: size.map { min(max($0, 1), 1_000) })
+        guard updated != current else { return }
+        toolStyles = toolStyles.setting(updated, for: .text)
+        stylesStore.save(toolStyles)
+
+        if !isEditingText, let selected = selectedAnnotation, case .text(let string, let origin, _, _) = selected.kind {
+            commit(document.replacingKind(of: selected.id, with: .text(string, origin: origin, fontSize: updated.fontSize, fontName: updated.fontName)))
+        }
+        changed()
+    }
+
+    /// Opacity of the selected marker / highlight, and of the active tool from now on (0...1).
+    func setOpacity(_ opacity: Double) {
+        applyStyle { $0.updating(color: $0.color.withAlpha(opacity)) }
+    }
+
+    /// Loads the selected text's font into the Text tool's settings (not saved: it is what the selection shows,
+    /// not a choice the user made).
+    private func syncTextFontWithSelection() {
+        guard case .text(_, _, let size, let name) = selectedAnnotation?.kind else { return }
+        let current = toolStyles.style(for: .text)
+        guard current.fontName != name || current.fontSize != size else { return }
+        toolStyles = toolStyles.setting(current.updating(fontName: name, fontSize: size), for: .text)
+    }
 
     // MARK: Tools and selection
 
@@ -103,6 +153,7 @@ final class EditorModel {
     func select(_ id: UUID?) {
         guard selectedID != id else { return }
         selectedID = id
+        syncTextFontWithSelection()
         changed()
     }
 
@@ -111,6 +162,7 @@ final class EditorModel {
     func commit(_ document: AnnotationDocument) {
         history = history.committing(state.with(document: document))
         pruneSelection()
+        syncTextFontWithSelection() // a resize changes the selected text's size
         changed()
     }
 
@@ -148,7 +200,9 @@ final class EditorModel {
             commit(document.restyling(id: id, with: style))
         }
         if tool != .select {
-            toolStyles = toolStyles.setting(style, for: tool)
+            // The selection's own style carries no font choice, so keep the tool's font settings as they are.
+            let remembered = toolStyles.style(for: tool)
+            toolStyles = toolStyles.setting(style.updating(fontName: remembered.fontName, fontSize: remembered.fontSize), for: tool)
             stylesStore.save(toolStyles)
         }
         changed()

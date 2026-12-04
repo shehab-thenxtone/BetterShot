@@ -21,6 +21,7 @@ final class TextCaptureFlow {
         do {
             let lines = try await ocr.recognize(in: image, languages: [.english])
             let text = TextAssembler.plainText(from: lines)
+            logger.notice("OCR read \(lines.count, privacy: .public) lines from a \(image.width, privacy: .public)×\(image.height, privacy: .public) capture")
             guard !text.isEmpty else {
                 toast.show("No text found", symbol: "text.magnifyingglass")
                 return

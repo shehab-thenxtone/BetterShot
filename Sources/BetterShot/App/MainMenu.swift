@@ -7,6 +7,8 @@ enum MainMenu {
     static func install() {
         let menu = NSMenu()
         menu.addItem(submenuItem(title: "BetterShot") { appMenu in
+            appMenu.addItem(withTitle: "About BetterShot", action: #selector(NSApplication.orderFrontStandardAboutPanel(_:)), keyEquivalent: "")
+            appMenu.addItem(.separator())
             appMenu.addItem(withTitle: "Quit BetterShot", action: #selector(NSApplication.terminate(_:)), keyEquivalent: "q")
         })
         menu.addItem(submenuItem(title: "Edit") { edit in

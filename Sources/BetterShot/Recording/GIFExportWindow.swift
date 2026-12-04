@@ -38,6 +38,7 @@ final class GIFExportWindowController: NSObject, NSWindowDelegate {
     }
 
     func show() {
+        if let window { DockPresence.track(window) }
         NSApp.activate(ignoringOtherApps: true)
         window?.makeKeyAndOrderFront(nil)
     }

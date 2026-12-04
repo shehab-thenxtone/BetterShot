@@ -187,6 +187,26 @@ struct AnnotationRendererTests {
         #expect(inkElsewhere == 0)
     }
 
+    @Test func textIsDrawnInItsOwnFont() {
+        let base = whiteImage(260, 60)
+        let black = AnnotationColor(red: 0, green: 0, blue: 0)
+
+        func output(font: String) -> PixelBuffer {
+            let doc = document(260, 60).adding(
+                .text("Hello World", origin: CGPoint(x: 10, y: 10), fontSize: 24, fontName: font), style: style.updating(color: black)
+            )
+            return render(base, doc)
+        }
+
+        let sans = output(font: "HelveticaNeue")
+        let mono = output(font: "Courier")
+        var differing = 0
+        for y in 0..<60 {
+            for x in 0..<260 where sans.pixel(x, y) != mono.pixel(x, y) { differing += 1 }
+        }
+        #expect(differing > 100)
+    }
+
     @Test func stepCounterDrawsAFilledBadge() {
         let doc = document().addingStep(at: CGPoint(x: 50, y: 50), style: style)
         let output = render(whiteImage(), doc)

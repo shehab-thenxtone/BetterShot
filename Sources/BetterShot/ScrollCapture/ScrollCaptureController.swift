@@ -77,7 +77,7 @@ final class ScrollCaptureController {
         guard builder.frameCount > 1 else {
             CaptureAlerts.presentInfo(
                 title: "Nothing scrolled",
-                message: "The selected area didn't move when scrolled \(axis == .vertical ? "vertically" : "horizontally"). Select an area with scrollable content, or use the other direction.",
+                message: "BetterShot couldn't see the selected area move when scrolled \(axis == .vertical ? "vertically" : "horizontally"). Select an area that is mostly the scrolling content (the middle of it is where BetterShot scrolls), or try the other direction.",
                 style: .warning
             )
             return

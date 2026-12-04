@@ -19,6 +19,7 @@ final class PreferencesWindowController {
     func show() {
         let window = window ?? makeWindow()
         self.window = window
+        DockPresence.track(window)
         NSApp.activate(ignoringOtherApps: true)
         window.makeKeyAndOrderFront(nil)
     }

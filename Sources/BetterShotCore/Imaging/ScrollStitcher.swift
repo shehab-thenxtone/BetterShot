@@ -20,8 +20,14 @@ public enum ScrollStitcher {
     public static func shift(from previous: PixelFrame, to next: PixelFrame, axis: ScrollAxis) -> Int? {
         guard previous.width == next.width, previous.height == next.height else { return nil }
 
-        let before = LineSignature(previous, axis: axis)
-        let after = LineSignature(next, axis: axis)
+        // Fixed parts of the page (a sidebar, a side panel, a toolbar) sit at the same place in both frames, so they
+        // say nothing about how far the rest moved, and they spoil every line they share with the scrolling content.
+        // Only the columns (or rows, for horizontal scrolling) that changed at all are compared.
+        let moving = movingPositions(previous, next, axis: axis)
+        guard moving.contains(true) else { return 0 }
+
+        let before = LineSignature(previous, axis: axis, positions: moving)
+        let after = LineSignature(next, axis: axis, positions: moving)
         if before.hashes == after.hashes { return 0 }
 
         let lineCount = before.hashes.count
@@ -46,12 +52,39 @@ public enum ScrollStitcher {
     }
 }
 
+extension ScrollStitcher {
+    /// For each column (vertical scrolling) or row (horizontal scrolling): whether any pixel along it differs
+    /// between the two frames.
+    fileprivate static func movingPositions(_ previous: PixelFrame, _ next: PixelFrame, axis: ScrollAxis) -> [Bool] {
+        let width = previous.width
+        let height = previous.height
+        var moving = [Bool](repeating: false, count: axis == .vertical ? width : height)
+
+        previous.rgba.withUnsafeBufferPointer { old in
+            next.rgba.withUnsafeBufferPointer { new in
+                for y in 0..<height {
+                    for x in 0..<width {
+                        let base = (y * width + x) * 4
+                        let index = axis == .vertical ? x : y
+                        if moving[index] { continue }
+                        if old[base] != new[base] || old[base + 1] != new[base + 1] || old[base + 2] != new[base + 2] || old[base + 3] != new[base + 3] {
+                            moving[index] = true
+                        }
+                    }
+                }
+            }
+        }
+        return moving
+    }
+}
+
 /// A hash per row (vertical) or column (horizontal), plus whether each line is a single flat colour.
+/// `positions` says which pixels along each line take part (the columns for rows, the rows for columns).
 private struct LineSignature {
     let hashes: [UInt64]
     let isUniform: [Bool]
 
-    init(_ frame: PixelFrame, axis: ScrollAxis) {
+    init(_ frame: PixelFrame, axis: ScrollAxis, positions: [Bool]) {
         var hashes: [UInt64] = []
         var uniform: [Bool] = []
 
@@ -66,13 +99,13 @@ private struct LineSignature {
             for line in 0..<lineCount {
                 var hash: UInt64 = 0xcbf2_9ce4_8422_2325 // FNV-1a
                 var isUniform = true
-                var firstPixel: (UInt8, UInt8, UInt8, UInt8) = (0, 0, 0, 0)
+                var firstPixel: (UInt8, UInt8, UInt8, UInt8)?
 
-                for position in 0..<lineLength {
+                for position in 0..<lineLength where positions[position] {
                     let pixelIndex = axis == .vertical ? line * width + position : position * width + line
                     let base = pixelIndex * 4
                     let pixel = (bytes[base], bytes[base + 1], bytes[base + 2], bytes[base + 3])
-                    if position == 0 { firstPixel = pixel } else if pixel != firstPixel { isUniform = false }
+                    if let first = firstPixel { if pixel != first { isUniform = false } } else { firstPixel = pixel }
                     for byte in [pixel.0, pixel.1, pixel.2, pixel.3] {
                         hash ^= UInt64(byte)
                         hash = hash &* 0x0000_0100_0000_01b3

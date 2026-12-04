@@ -68,10 +68,26 @@ struct EditorToolbarView: View {
 
             Divider().frame(height: 22)
 
-            ColorPicker("Colour", selection: colorBinding, supportsOpacity: true)
+            // Highlighters get a separate opacity control; the picker keeps whatever opacity they have, so choosing
+            // a colour can never turn a see-through highlight solid.
+            ColorPicker("Colour", selection: colorBinding, supportsOpacity: !model.showsOpacityControl)
                 .labelsHidden()
                 .help("Colour")
 
+            if model.showsOpacityControl {
+                opacityMenu
+            }
+
+            if model.showsTextControls {
+                textControls
+            } else {
+                lineStyleControls
+            }
+        }
+    }
+
+    private var lineStyleControls: some View {
+        HStack(spacing: 10) {
             Menu {
                 Picker("Line weight", selection: weightBinding) {
                     ForEach(AnnotationStyle.LineWeight.allCases, id: \.self) { Text($0.rawValue.capitalized).tag($0) }
@@ -99,6 +115,109 @@ struct EditorToolbarView: View {
             .help("Arrow style")
             .accessibilityLabel("Arrow style")
         }
+    }
+
+    // MARK: Opacity
+
+    private static let opacityChoices: [Double] = [0.2, 0.3, 0.4, 0.5, 0.6, 0.75, 1]
+
+    private var opacityMenu: some View {
+        Menu {
+            Picker("Opacity", selection: opacityBinding) {
+                ForEach(Self.opacityChoices, id: \.self) { Text("\(Int(($0 * 100).rounded()))%").tag($0) }
+            }
+        } label: {
+            Text("\(Int((model.currentStyle.color.alpha * 100).rounded()))%")
+                .monospacedDigit()
+                .frame(minWidth: 34)
+        }
+        .menuStyle(.borderlessButton)
+        .menuIndicator(.hidden)
+        .fixedSize()
+        .help("Opacity")
+        .accessibilityLabel("Opacity")
+    }
+
+    /// The nearest preset, so a value set some other way (an older saved colour) still shows as selected.
+    private var opacityBinding: Binding<Double> {
+        Binding(
+            get: { Self.opacityChoices.min { abs($0 - model.currentStyle.color.alpha) < abs($1 - model.currentStyle.color.alpha) } ?? 0.5 },
+            set: { model.setOpacity($0) }
+        )
+    }
+
+    // MARK: Text font
+
+    private var textControls: some View {
+        HStack(spacing: 6) {
+            Menu {
+                Picker("Font", selection: familyBinding) {
+                    ForEach(FontCatalog.families, id: \.self) { Text($0).tag($0) }
+                }
+            } label: {
+                Text(FontCatalog.family(of: model.textFont.name))
+                    .lineLimit(1)
+                    .frame(width: 118, alignment: .leading)
+            }
+            .menuStyle(.borderlessButton)
+            .menuIndicator(.visible)
+            .fixedSize()
+            .help("Font")
+            .accessibilityLabel("Font")
+
+            TextField("Size", value: sizeBinding, format: .number.precision(.fractionLength(0)))
+                .textFieldStyle(.roundedBorder)
+                .multilineTextAlignment(.trailing)
+                .frame(width: 46)
+                .onSubmit { model.focusCanvas?() }
+                .help("Font size")
+                .accessibilityLabel("Font size")
+            Stepper("Font size", value: sizeBinding, in: FontCatalog.sizeRange, step: 1)
+                .labelsHidden()
+
+            styleToggle("bold", label: "Bold", isOn: boldBinding)
+            styleToggle("italic", label: "Italic", isOn: italicBinding)
+        }
+    }
+
+    private func styleToggle(_ symbol: String, label: String, isOn: Binding<Bool>) -> some View {
+        Button { isOn.wrappedValue.toggle() } label: {
+            Image(systemName: symbol)
+                .frame(width: 26, height: 24)
+                .background(isOn.wrappedValue ? Color.accentColor.opacity(0.28) : .clear, in: RoundedRectangle(cornerRadius: 6))
+        }
+        .buttonStyle(.plain)
+        .help(label)
+        .accessibilityLabel(label)
+        .accessibilityAddTraits(isOn.wrappedValue ? .isSelected : [])
+    }
+
+    private var familyBinding: Binding<String> {
+        Binding(
+            get: { FontCatalog.family(of: model.textFont.name) },
+            set: { family in model.setTextFont(name: FontCatalog.fontName(inFamily: family, keepingStyleOf: model.textFont.name)) }
+        )
+    }
+
+    private var sizeBinding: Binding<Double> {
+        Binding(
+            get: { Double(model.textFont.size) },
+            set: { size in model.setTextFont(size: CGFloat(min(max(size, FontCatalog.sizeRange.lowerBound), FontCatalog.sizeRange.upperBound))) }
+        )
+    }
+
+    private var boldBinding: Binding<Bool> {
+        Binding(
+            get: { FontCatalog.isBold(model.textFont.name) },
+            set: { model.setTextFont(name: FontCatalog.settingBold(model.textFont.name, to: $0)) }
+        )
+    }
+
+    private var italicBinding: Binding<Bool> {
+        Binding(
+            get: { FontCatalog.isItalic(model.textFont.name) },
+            set: { model.setTextFont(name: FontCatalog.settingItalic(model.textFont.name, to: $0)) }
+        )
     }
 
     private func toolButton(_ tool: AnnotationTool) -> some View {
@@ -149,7 +268,13 @@ struct EditorToolbarView: View {
     private var colorBinding: Binding<Color> {
         Binding(
             get: { Color(nsColor: model.currentStyle.color.nsColor) },
-            set: { newColor in model.applyStyle { $0.updating(color: AnnotationColor(nsColor: NSColor(newColor))) } }
+            set: { newColor in
+                let picked = AnnotationColor(nsColor: NSColor(newColor))
+                let keepsOpacity = model.showsOpacityControl
+                model.applyStyle { style in
+                    style.updating(color: keepsOpacity ? picked.withAlpha(style.color.alpha) : picked)
+                }
+            }
         )
     }
 

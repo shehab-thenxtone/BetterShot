@@ -82,6 +82,8 @@ final class AppCommandRouter: AppCommandHandler {
         case .toggleHideDesktopIcons:
             actions.toggleDesktopIcons()
         case .about:
+            // A menu-bar agent is never the frontmost app, so without activating first the panel opens out of sight.
+            NSApp.activate(ignoringOtherApps: true)
             NSApp.orderFrontStandardAboutPanel(nil)
         case .quit:
             NSApp.terminate(nil)

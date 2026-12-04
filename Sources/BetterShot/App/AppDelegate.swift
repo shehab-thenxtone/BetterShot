@@ -22,6 +22,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     private var statusItemController: StatusItemController?
 
     func applicationDidFinishLaunching(_ notification: Notification) {
+        NSApp.applicationIconImage = AppIcon.makeImage() // Dock, ⌘Tab, alerts and the About panel
         MainMenu.install()
 
         // Composition root.
@@ -38,6 +39,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             deliver: { flow.present($0) }
         )
         let ocr = VisionOCRProvider()
+        ocr.prewarm() // Vision's first start takes ~25 s; do it now, in the background, not during the first Capture Text
         let textCapture = TextCaptureFlow(ocr: ocr, toast: toast)
         coordinator.recognizeText = { await textCapture.run(on: $0) }
 

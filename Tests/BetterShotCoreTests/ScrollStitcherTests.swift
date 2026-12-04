@@ -75,6 +75,29 @@ struct ScrollStitcherTests {
         #expect(ScrollStitcher.shift(from: rows(of: page, from: 0, count: 100), to: rows(of: page, from: 0, count: 90), axis: .vertical) == nil)
     }
 
+    @Test func aFixedSidebarDoesNotThrowTheAlignmentOff() {
+        // The left 12 columns are a sidebar that never scrolls; the rest is the page. Whole-row comparison would
+        // never match, because a row's sidebar part belongs to a different position in the other frame.
+        let page = makeDocument(width: 40, height: 300)
+        let sidebar = makeDocument(width: 12, height: 100, seed: 9)
+
+        func viewport(from y: Int) -> PixelFrame {
+            var frame = rows(of: page, from: y, count: 100)
+            var bytes = frame.rgba
+            for row in 0..<100 {
+                for column in 0..<12 {
+                    let source = (row * 12 + column) * 4
+                    let target = (row * 40 + column) * 4
+                    bytes.replaceSubrange(target..<(target + 4), with: sidebar.rgba[source..<(source + 4)])
+                }
+            }
+            frame = PixelFrame(width: 40, height: 100, rgba: bytes)!
+            return frame
+        }
+
+        #expect(ScrollStitcher.shift(from: viewport(from: 0), to: viewport(from: 70), axis: .vertical) == 70)
+    }
+
     @Test func aStickyHeaderDoesNotThrowTheAlignmentOff() {
         // The top 10 rows are a fixed header that doesn't scroll; the rest is the page.
         let page = makeDocument(width: 40, height: 300)

@@ -5,8 +5,8 @@ import Foundation
 /// Text measuring and line construction shared by hit-testing (`AnnotationKind.bounds`) and the renderer,
 /// so what the editor selects is exactly what gets drawn.
 enum TextLayout {
-    static func font(size: CGFloat, isBold: Bool = false) -> CTFont {
-        CTFontCreateWithName((isBold ? "HelveticaNeue-Bold" : "HelveticaNeue") as CFString, max(size, 1), nil)
+    static func font(size: CGFloat, name: String = AnnotationStyle.defaultFontName, isBold: Bool = false) -> CTFont {
+        CTFontCreateWithName((isBold ? "HelveticaNeue-Bold" : name) as CFString, max(size, 1), nil)
     }
 
     static func lines(of text: String) -> [String] {
@@ -27,8 +27,8 @@ enum TextLayout {
     }
 
     /// Size of `text` laid out as one line per "\n".
-    static func measure(_ text: String, fontSize: CGFloat) -> CGSize {
-        let font = font(size: fontSize)
+    static func measure(_ text: String, fontSize: CGFloat, fontName: String = AnnotationStyle.defaultFontName) -> CGSize {
+        let font = font(size: fontSize, name: fontName)
         let widest = lines(of: text).map { width(of: ctLine($0, font: font)) }.max() ?? 0
         return CGSize(width: widest, height: lineHeight(of: font) * CGFloat(lines(of: text).count))
     }

@@ -56,25 +56,60 @@ public struct AnnotationStyle: Equatable, Codable, Sendable {
         case open // two-stroke "V" head
     }
 
+    /// PostScript name of the font new text starts with (Helvetica Neue unless the user picks another).
+    public static let defaultFontName = "HelveticaNeue"
+    public static let defaultFontSize: CGFloat = 18
+
     public let color: AnnotationColor
     public let lineWeight: LineWeight
     public let arrowStyle: ArrowStyle
+    /// Only the Text tool reads these two: the font and size new text starts with. Text that is already placed
+    /// carries its own font in `AnnotationKind.text`.
+    public let fontName: String
+    public let fontSize: CGFloat
 
-    public init(color: AnnotationColor = .purple, lineWeight: LineWeight = .medium, arrowStyle: ArrowStyle = .solid) {
+    public init(
+        color: AnnotationColor = .purple,
+        lineWeight: LineWeight = .medium,
+        arrowStyle: ArrowStyle = .solid,
+        fontName: String = AnnotationStyle.defaultFontName,
+        fontSize: CGFloat = AnnotationStyle.defaultFontSize
+    ) {
         self.color = color
         self.lineWeight = lineWeight
         self.arrowStyle = arrowStyle
+        self.fontName = fontName
+        self.fontSize = fontSize
     }
 
     public func updating(
         color: AnnotationColor? = nil,
         lineWeight: LineWeight? = nil,
-        arrowStyle: ArrowStyle? = nil
+        arrowStyle: ArrowStyle? = nil,
+        fontName: String? = nil,
+        fontSize: CGFloat? = nil
     ) -> AnnotationStyle {
         AnnotationStyle(
             color: color ?? self.color,
             lineWeight: lineWeight ?? self.lineWeight,
-            arrowStyle: arrowStyle ?? self.arrowStyle
+            arrowStyle: arrowStyle ?? self.arrowStyle,
+            fontName: fontName ?? self.fontName,
+            fontSize: fontSize ?? self.fontSize
+        )
+    }
+
+    // MARK: Codable — styles saved by earlier versions have no font, so those keys are optional.
+
+    private enum CodingKeys: String, CodingKey { case color, lineWeight, arrowStyle, fontName, fontSize }
+
+    public init(from decoder: any Decoder) throws {
+        let container = try decoder.container(keyedBy: CodingKeys.self)
+        self.init(
+            color: try container.decode(AnnotationColor.self, forKey: .color),
+            lineWeight: try container.decode(LineWeight.self, forKey: .lineWeight),
+            arrowStyle: try container.decode(ArrowStyle.self, forKey: .arrowStyle),
+            fontName: try container.decodeIfPresent(String.self, forKey: .fontName) ?? Self.defaultFontName,
+            fontSize: try container.decodeIfPresent(CGFloat.self, forKey: .fontSize) ?? Self.defaultFontSize
         )
     }
 }

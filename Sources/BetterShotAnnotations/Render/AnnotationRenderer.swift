@@ -77,8 +77,8 @@ public enum AnnotationRenderer {
             strokePolyline([space.point(from), space.point(to)], in: context)
         case .arrow(let from, let to):
             drawArrow(from: space.point(from), to: space.point(to), style: annotation.style, strokeWidth: strokeWidth, in: context)
-        case .text(let string, let origin, let fontSize):
-            drawText(string, at: space.point(origin), fontSize: fontSize * space.scale, color: color, in: context)
+        case .text(let string, let origin, let fontSize, let fontName):
+            drawText(string, at: space.point(origin), fontSize: fontSize * space.scale, fontName: fontName, color: color, in: context)
         case .pixelate(let rect):
             pixelate(space.topLeftRect(rect), blockSize: pixelateBlockPoints * space.scale, in: context)
         case .stepCounter(let center, let number):
@@ -130,8 +130,8 @@ public enum AnnotationRenderer {
         }
     }
 
-    private static func drawText(_ string: String, at origin: CGPoint, fontSize: CGFloat, color: CGColor, in context: CGContext) {
-        let font = TextLayout.font(size: fontSize)
+    private static func drawText(_ string: String, at origin: CGPoint, fontSize: CGFloat, fontName: String, color: CGColor, in context: CGContext) {
+        let font = TextLayout.font(size: fontSize, name: fontName)
         var top = origin.y // bottom-left coordinates: lines go downwards, so y decreases
         context.textMatrix = .identity
         for text in TextLayout.lines(of: string) {

@@ -38,11 +38,17 @@ public enum AnnotationTool: String, CaseIterable, Codable, Sendable {
         allCases.first { $0.defaultKey == key.lowercased() }
     }
 
+    /// How see-through the marker and text highlighter start out, so the text underneath stays readable.
+    public static let highlightOpacity = 0.5
+
+    /// Whether this tool paints a translucent wash whose opacity is the user's to set (not its colour's alpha picked blindly).
+    public var usesOpacityControl: Bool { self == .marker || self == .textHighlighter }
+
     /// Style a tool starts with before the user changes it.
     public var defaultStyle: AnnotationStyle {
         switch self {
-        case .marker: AnnotationStyle(color: AnnotationColor.yellow.withAlpha(0.45), lineWeight: .medium)
-        case .textHighlighter: AnnotationStyle(color: AnnotationColor.yellow.withAlpha(0.45))
+        case .marker: AnnotationStyle(color: AnnotationColor.yellow.withAlpha(Self.highlightOpacity), lineWeight: .medium)
+        case .textHighlighter: AnnotationStyle(color: AnnotationColor.yellow.withAlpha(Self.highlightOpacity))
         case .filledRectangle: AnnotationStyle(color: .black)
         case .select, .rectangle, .ellipse, .line, .arrow, .text, .pixelate, .stepCounter, .pen: AnnotationStyle()
         }

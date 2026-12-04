@@ -7,8 +7,8 @@ public enum AnnotationKind: Equatable, Sendable {
     case ellipse(CGRect)
     case line(from: CGPoint, to: CGPoint)
     case arrow(from: CGPoint, to: CGPoint)
-    /// `origin` is the top-left of the text box.
-    case text(String, origin: CGPoint, fontSize: CGFloat)
+    /// `origin` is the top-left of the text box; `fontName` is a PostScript font name.
+    case text(String, origin: CGPoint, fontSize: CGFloat, fontName: String = AnnotationStyle.defaultFontName)
     /// Censors the content beneath it when flattened (requirements §4.6).
     case pixelate(CGRect)
     case stepCounter(center: CGPoint, number: Int)
@@ -27,8 +27,8 @@ public enum AnnotationKind: Equatable, Sendable {
             rect
         case .line(let from, let to), .arrow(let from, let to):
             Self.boundingRect(of: [from, to])
-        case .text(let string, let origin, let fontSize):
-            CGRect(origin: origin, size: TextLayout.measure(string, fontSize: fontSize))
+        case .text(let string, let origin, let fontSize, let fontName):
+            CGRect(origin: origin, size: TextLayout.measure(string, fontSize: fontSize, fontName: fontName))
         case .stepCounter(let center, _):
             CGRect(
                 x: center.x - Self.stepCounterDiameter / 2,
@@ -77,8 +77,8 @@ public enum AnnotationKind: Equatable, Sendable {
             return .pixelate(CGRect(origin: moved.origin, size: CGSize(width: rect.width * scaleX, height: rect.height * scaleY)))
         case (.textHighlight(let rect), .textHighlight(let moved)):
             return .textHighlight(CGRect(origin: moved.origin, size: CGSize(width: rect.width * scaleX, height: rect.height * scaleY)))
-        case (.text(_, _, let fontSize), .text(let string, let origin, _)):
-            return .text(string, origin: origin, fontSize: max(1, fontSize * scaleY))
+        case (.text(_, _, let fontSize, _), .text(let string, let origin, _, let fontName)):
+            return .text(string, origin: origin, fontSize: max(1, fontSize * scaleY), fontName: fontName)
         default:
             return mapped
         }
@@ -95,7 +95,7 @@ public enum AnnotationKind: Equatable, Sendable {
         case .textHighlight(let rect): .textHighlight(CGRect(origin: transform(rect.origin), size: rect.size))
         case .line(let from, let to): .line(from: transform(from), to: transform(to))
         case .arrow(let from, let to): .arrow(from: transform(from), to: transform(to))
-        case .text(let string, let origin, let fontSize): .text(string, origin: transform(origin), fontSize: fontSize)
+        case .text(let string, let origin, let fontSize, let fontName): .text(string, origin: transform(origin), fontSize: fontSize, fontName: fontName)
         case .stepCounter(let center, let number): .stepCounter(center: transform(center), number: number)
         case .marker(let points): .marker(points: points.map(transform))
         case .pen(let points): .pen(points: points.map(transform))

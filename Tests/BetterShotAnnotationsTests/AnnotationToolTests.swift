@@ -18,10 +18,30 @@ struct AnnotationToolTests {
         #expect(AnnotationTool.tool(forKey: "?") == nil)
     }
 
-    @Test func highlightersAreSemiTransparentByDefault() {
-        #expect(AnnotationTool.marker.defaultStyle.color.alpha < 1)
-        #expect(AnnotationTool.textHighlighter.defaultStyle.color.alpha < 1)
+    @Test func highlightersAreHalfTransparentByDefault() {
+        #expect(AnnotationTool.marker.defaultStyle.color.alpha == 0.5)
+        #expect(AnnotationTool.textHighlighter.defaultStyle.color.alpha == 0.5)
         #expect(AnnotationTool.arrow.defaultStyle.color.alpha == 1)
+    }
+
+    @Test func onlyTheHighlightersOfferAnOpacityControl() {
+        #expect(AnnotationTool.allCases.filter(\.usesOpacityControl) == [.marker, .textHighlighter])
+    }
+
+    @Test func aStyleSavedBeforeFontsExistedStillLoadsWithTheDefaultFont() throws {
+        let json = #"{"color": {"red": 1, "green": 0, "blue": 0, "alpha": 1}, "lineWeight": "thick", "arrowStyle": "open"}"#
+        let style = try JSONDecoder().decode(AnnotationStyle.self, from: Data(json.utf8))
+
+        #expect(style.lineWeight == .thick)
+        #expect(style.fontName == AnnotationStyle.defaultFontName)
+        #expect(style.fontSize == AnnotationStyle.defaultFontSize)
+    }
+
+    @Test func theTextFontRoundTripsThroughJSON() throws {
+        let original = AnnotationStyle().updating(fontName: "Courier-Bold", fontSize: 40)
+        let decoded = try JSONDecoder().decode(AnnotationStyle.self, from: JSONEncoder().encode(original))
+        #expect(decoded == original)
+        #expect(decoded.fontName == "Courier-Bold" && decoded.fontSize == 40)
     }
 
     @Test func toolStylesRememberTheLastStylePerTool() {

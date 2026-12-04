@@ -37,7 +37,6 @@ final class EditorCanvasView: NSView, NSTextFieldDelegate, NSMenuItemValidation 
     private struct TextEditSession {
         let field: NSTextField
         let origin: CGPoint
-        let fontSize: CGFloat
         let style: AnnotationStyle
         let existing: Annotation?
     }
@@ -46,6 +45,8 @@ final class EditorCanvasView: NSView, NSTextFieldDelegate, NSMenuItemValidation 
     private static let handleHitRadius: CGFloat = 9
     private static let handleSize: CGFloat = 8
     private static let minimumCropSide: CGFloat = 16
+    /// A press that moves less than this (in canvas points) is a click, not a drag.
+    private static let dragThreshold: CGFloat = 3
 
     private let model: EditorModel
     private var interaction = Interaction.none
@@ -55,6 +56,10 @@ final class EditorCanvasView: NSView, NSTextFieldDelegate, NSMenuItemValidation 
     private var shiftDown = false
     /// A text-highlighter drag waiting for OCR to finish; drawn as a plain highlight so the drag feels immediate.
     private var pendingHighlight: CGRect?
+    /// With the Text tool, pressing on placed text drags it; if the press turns out to be a plain click, this is
+    /// the text to open for editing on mouse-up.
+    private var pendingTextEdit: Annotation?
+    private var hasDragged = false
 
     init(model: EditorModel) {
         self.model = model
@@ -81,7 +86,14 @@ final class EditorCanvasView: NSView, NSTextFieldDelegate, NSMenuItemValidation 
     override func setFrameSize(_ newSize: NSSize) {
         super.setFrameSize(newSize)
         needsDisplay = true
-        window?.invalidateCursorRects(for: self)
+    }
+
+    override func updateTrackingAreas() {
+        super.updateTrackingAreas()
+        trackingAreas.forEach(removeTrackingArea)
+        addTrackingArea(NSTrackingArea(
+            rect: .zero, options: [.mouseMoved, .cursorUpdate, .activeInKeyWindow, .inVisibleRect], owner: self
+        ))
     }
 
     private var viewport: Viewport {
@@ -92,16 +104,77 @@ final class EditorCanvasView: NSView, NSTextFieldDelegate, NSMenuItemValidation 
 
     private func modelChanged() {
         needsDisplay = true
-        window?.invalidateCursorRects(for: self)
+        refreshTextFieldFont()
+        if let window, bounds.contains(convert(window.mouseLocationOutsideOfEventStream, from: nil)) {
+            updateCursor(forWindowPoint: window.mouseLocationOutsideOfEventStream) // a tool or crop change alters it
+        }
     }
 
-    override func resetCursorRects() {
-        let cursor: NSCursor = switch model.tool {
-        case .select: .arrow
-        case .text: .iBeam
-        default: .crosshair
+    // MARK: Cursor
+
+    override func mouseMoved(with event: NSEvent) { updateCursor(forWindowPoint: event.locationInWindow) }
+    override func cursorUpdate(with event: NSEvent) { updateCursor(forWindowPoint: event.locationInWindow) }
+
+    private func updateCursor(forWindowPoint windowPoint: CGPoint) {
+        cursor(atView: convert(windowPoint, from: nil)).set()
+    }
+
+    /// What the pointer should look like over `viewPoint`: a resize arrow over a handle, a hand over something
+    /// that can be dragged, otherwise the tool's own cursor.
+    private func cursor(atView viewPoint: CGPoint) -> NSCursor {
+        if let crop = model.crop {
+            let rect = viewport.toView(crop.rect)
+            if let handle = ResizeGeometry.handle(at: viewPoint, of: rect, tolerance: Self.handleHitRadius + 2) { return Self.cursor(for: handle) }
+            return rect.contains(viewPoint) ? .openHand : .arrow
         }
-        addCursorRect(viewport.canvasRectInView, cursor: model.crop == nil ? cursor : .arrow)
+        guard viewport.canvasRectInView.contains(viewPoint) else { return .arrow }
+
+        if model.tool == .select || model.tool == .text {
+            if let selected = model.selectedAnnotation, let handle = editHandle(for: selected, atView: viewPoint) {
+                switch handle {
+                case .resize(let resizeHandle): return Self.cursor(for: resizeHandle)
+                case .lineEnd: return .crosshair
+                }
+            }
+            let point = viewport.toCanvas(viewPoint)
+            let tolerance = 6 / viewport.scale
+            if let hit = model.document.topmostAnnotation(at: point, tolerance: tolerance), model.tool == .select || isText(hit) {
+                return .openHand
+            }
+        }
+        switch model.tool {
+        case .select: return .arrow
+        case .text: return .iBeam
+        default: return .crosshair
+        }
+    }
+
+    private func isText(_ annotation: Annotation) -> Bool {
+        if case .text = annotation.kind { return true }
+        return false
+    }
+
+    /// Resize arrows for the eight handles. Diagonal arrows are only public API from macOS 15; before that the
+    /// corners get a crosshair.
+    private static func cursor(for handle: ResizeHandle) -> NSCursor {
+        if #available(macOS 15, *) {
+            let position: NSCursor.FrameResizePosition = switch handle {
+            case .topLeft: .topLeft
+            case .top: .top
+            case .topRight: .topRight
+            case .right: .right
+            case .bottomRight: .bottomRight
+            case .bottom: .bottom
+            case .bottomLeft: .bottomLeft
+            case .left: .left
+            }
+            return .frameResize(position: position, directions: .all)
+        }
+        return switch handle {
+        case .left, .right: .resizeLeftRight
+        case .top, .bottom: .resizeUpDown
+        case .topLeft, .topRight, .bottomLeft, .bottomRight: .crosshair
+        }
     }
 
     // MARK: Drawing
@@ -210,6 +283,8 @@ final class EditorCanvasView: NSView, NSTextFieldDelegate, NSMenuItemValidation 
         shiftDown = event.modifierFlags.contains(.shift)
         let viewPoint = convert(event.locationInWindow, from: nil)
         let point = viewport.toCanvas(viewPoint)
+        hasDragged = false
+        pendingTextEdit = nil
 
         if model.crop != nil {
             beginCropInteraction(viewPoint: viewPoint, point: point)
@@ -218,7 +293,7 @@ final class EditorCanvasView: NSView, NSTextFieldDelegate, NSMenuItemValidation 
             case .select:
                 beginSelection(viewPoint: viewPoint, point: point, clickCount: event.clickCount)
             case .text:
-                if canvasBounds.contains(point) { beginTextEditing(at: point, editing: nil) }
+                beginTextToolPress(viewPoint: viewPoint, point: point)
             case .stepCounter:
                 if canvasBounds.contains(point) { model.addStep(at: point) }
             case .pen, .marker:
@@ -226,6 +301,10 @@ final class EditorCanvasView: NSView, NSTextFieldDelegate, NSMenuItemValidation 
             default:
                 if canvasBounds.contains(point) { interaction = .creating(start: point, current: point) }
             }
+        }
+        switch interaction {
+        case .moving, .cropMoving: NSCursor.closedHand.set()
+        default: updateCursor(forWindowPoint: event.locationInWindow)
         }
         needsDisplay = true
     }
@@ -245,6 +324,8 @@ final class EditorCanvasView: NSView, NSTextFieldDelegate, NSMenuItemValidation 
             points.append(next)
             interaction = .freehand(points: points)
         case .moving(let id, let start, let original):
+            if !hasDragged, hypot(point.x - start.x, point.y - start.y) < Self.dragThreshold { break } // still a click
+            hasDragged = true
             draftDocument = original.moving(id: id, by: CGSize(width: point.x - start.x, height: point.y - start.y))
         case .resizing(let id, let handle, let original, let originalBounds):
             let ratio = shiftDown && originalBounds.height > 0 ? originalBounds.width / originalBounds.height : nil
@@ -269,10 +350,13 @@ final class EditorCanvasView: NSView, NSTextFieldDelegate, NSMenuItemValidation 
 
     override func mouseUp(with event: NSEvent) {
         shiftDown = event.modifierFlags.contains(.shift)
+        let textToEdit = pendingTextEdit
         defer {
             interaction = .none
             draftDocument = nil
+            pendingTextEdit = nil
             needsDisplay = true
+            updateCursor(forWindowPoint: event.locationInWindow)
         }
 
         switch interaction {
@@ -287,7 +371,11 @@ final class EditorCanvasView: NSView, NSTextFieldDelegate, NSMenuItemValidation 
         case .freehand(let points):
             model.addAnnotation(model.tool == .pen ? .pen(points: points) : .marker(points: points))
         case .moving, .resizing, .movingLineEnd:
-            if let draft = draftDocument { model.commit(draft) }
+            if let draft = draftDocument {
+                model.commit(draft)
+            } else if let textToEdit {
+                beginTextEditing(at: textToEdit.kind.bounds.origin, editing: textToEdit) // a click, not a drag
+            }
         case .none, .cropResizing, .cropMoving:
             break
         }
@@ -333,7 +421,7 @@ final class EditorCanvasView: NSView, NSTextFieldDelegate, NSMenuItemValidation 
             return
         }
         model.select(hit.id)
-        if clickCount == 2, case .text(_, let origin, _) = hit.kind {
+        if clickCount == 2, case .text(_, let origin, _, _) = hit.kind {
             beginTextEditing(at: origin, editing: hit)
         } else {
             interaction = .moving(id: hit.id, start: point, original: document)
@@ -374,23 +462,44 @@ final class EditorCanvasView: NSView, NSTextFieldDelegate, NSMenuItemValidation 
 
     // MARK: Text editing
 
+    /// A press with the Text tool: on text's handle it resizes, on placed text it drags (or, if it was only a click,
+    /// edits), anywhere else on the image it starts new text.
+    private func beginTextToolPress(viewPoint: CGPoint, point: CGPoint) {
+        let document = model.document
+        if let selected = model.selectedAnnotation, isText(selected), case .resize(let handle)? = editHandle(for: selected, atView: viewPoint) {
+            interaction = .resizing(id: selected.id, handle: handle, original: document, originalBounds: selected.kind.bounds)
+            return
+        }
+
+        let tolerance = 6 / viewport.scale
+        if let hit = document.annotations.last(where: { isText($0) && $0.kind.contains(point, tolerance: tolerance) }) {
+            model.select(hit.id)
+            interaction = .moving(id: hit.id, start: point, original: document)
+            pendingTextEdit = hit
+        } else if canvasBounds.contains(point) {
+            model.select(nil)
+            beginTextEditing(at: point, editing: nil)
+        }
+    }
+
     private func beginTextEditing(at point: CGPoint, editing existing: Annotation?) {
         commitTextEditing()
 
         var text = ""
         var origin = point
-        var fontSize: CGFloat
         let style = existing?.style ?? model.toolStyles.style(for: .text)
-        fontSize = EditorModel.fontSize(for: style.lineWeight)
-        if let existing, case .text(let string, let existingOrigin, let existingSize) = existing.kind {
+        if let existing, case .text(let string, let existingOrigin, _, _) = existing.kind {
             text = string
             origin = existingOrigin
-            fontSize = existingSize
+            model.select(existing.id) // loads the text's own font into the toolbar controls
         }
+        let font = model.textFont
+        model.isEditingText = true
 
         let scale = viewport.scale
+        let fontSize = font.size
         let field = NSTextField(string: text)
-        field.font = NSFont(name: "HelveticaNeue", size: fontSize * scale) ?? .systemFont(ofSize: fontSize * scale)
+        field.font = FontCatalog.font(named: font.name, size: fontSize * scale)
         field.textColor = NSColor(srgbRed: style.color.red, green: style.color.green, blue: style.color.blue, alpha: style.color.alpha)
         field.isBordered = false
         field.drawsBackground = false
@@ -405,9 +514,18 @@ final class EditorCanvasView: NSView, NSTextFieldDelegate, NSMenuItemValidation 
         addSubview(field)
         window?.makeFirstResponder(field)
 
-        textEditor = TextEditSession(field: field, origin: origin, fontSize: fontSize, style: style, existing: existing)
+        textEditor = TextEditSession(field: field, origin: origin, style: style, existing: existing)
         if let existing { draftDocument = model.document.removing(id: existing.id) } // hide the original while editing
         needsDisplay = true
+    }
+
+    /// Keeps the open text field in step with the toolbar's font and size, so changes show while typing.
+    private func refreshTextFieldFont() {
+        guard let session = textEditor else { return }
+        let font = model.textFont
+        let size = font.size * viewport.scale
+        session.field.font = FontCatalog.font(named: font.name, size: size)
+        session.field.frame.size.height = size * 1.4
     }
 
     private func commitTextEditing() {
@@ -417,6 +535,7 @@ final class EditorCanvasView: NSView, NSTextFieldDelegate, NSMenuItemValidation 
     private func finishTextEditing(commit: Bool) {
         guard let session = textEditor else { return }
         textEditor = nil // clear first: removing the field triggers more delegate callbacks
+        model.isEditingText = false
         let text = session.field.stringValue.trimmingCharacters(in: .whitespacesAndNewlines)
         session.field.removeFromSuperview()
         draftDocument = nil
@@ -424,14 +543,19 @@ final class EditorCanvasView: NSView, NSTextFieldDelegate, NSMenuItemValidation 
 
         if commit {
             let document = model.document
+            let font = model.textFont // whatever the toolbar says now, so font changes while typing are kept
             if let existing = session.existing {
                 if text.isEmpty {
                     model.commit(document.removing(id: existing.id))
                 } else {
-                    model.commit(document.replacingKind(of: existing.id, with: .text(text, origin: session.origin, fontSize: session.fontSize)))
+                    model.commit(document.replacingKind(
+                        of: existing.id, with: .text(text, origin: session.origin, fontSize: font.size, fontName: font.name)
+                    ))
                 }
             } else if !text.isEmpty {
-                model.commit(document.adding(.text(text, origin: session.origin, fontSize: session.fontSize), style: session.style))
+                let id = UUID()
+                model.commit(document.adding(.text(text, origin: session.origin, fontSize: font.size, fontName: font.name), style: session.style, id: id))
+                model.select(id) // so the font controls keep applying to what was just typed
             }
         }
         needsDisplay = true
