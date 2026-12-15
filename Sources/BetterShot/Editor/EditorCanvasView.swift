@@ -625,6 +625,11 @@ final class EditorCanvasView: NSView, NSTextFieldDelegate, NSMenuItemValidation 
         model.redo()
     }
 
+    /// ⌘C (Edit → Copy) copies the whole image. While text is being typed the text field handles ⌘C itself.
+    @objc func copy(_ sender: Any?) {
+        model.requestCopy?()
+    }
+
     func validateMenuItem(_ item: NSMenuItem) -> Bool {
         switch item.action {
         case #selector(undo(_:)): model.canUndo

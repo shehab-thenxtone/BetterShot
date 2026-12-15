@@ -64,6 +64,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         pins.openEditor = { editor.open(image: $0) }
         editor.onDone = { resultBar.show(image: $0, startPinned: false) }
         editor.onDiscard = { actions.recordClosed($0) }
+        editor.onCopy = { image in
+            actions.copy(image)
+            toast.show("Copied to clipboard", symbol: "doc.on.clipboard")
+        }
         editor.captureForMerge = { mode in await coordinator.captureImage(mode)?.image }
 
         // A client ID the user entered in Preferences wins over one bundled with the build.

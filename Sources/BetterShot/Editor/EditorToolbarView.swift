@@ -6,6 +6,7 @@ import SwiftUI
 /// What the toolbar's buttons ask the window to do; the window owns panels and capture.
 struct EditorActions {
     let saveAs: @MainActor () -> Void
+    let copy: @MainActor () -> Void
     let done: @MainActor () -> Void
     let mergeImport: @MainActor () -> Void
     let mergeCapture: @MainActor (CaptureMode) -> Void
@@ -29,6 +30,8 @@ struct EditorToolbarView: View {
 
             Spacer(minLength: 12)
 
+            Button("Copy") { actions.copy() }
+                .help("Copy the image to the clipboard (⌘C)")
             Button("Save as…") { actions.saveAs() }
             Button("Done") { actions.done() }
                 .buttonStyle(.borderedProminent)

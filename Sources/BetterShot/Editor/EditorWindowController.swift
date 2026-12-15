@@ -17,6 +17,7 @@ final class EditorWindowController: NSObject, NSWindowDelegate {
     private let captureForMerge: @MainActor (CaptureMode) async -> CGImage?
     private let onDone: @MainActor (CGImage) -> Void
     private let onDiscard: @MainActor (CGImage) -> Void
+    private let onCopy: @MainActor (CGImage) -> Void
     private var window: NSWindow?
     private var finishedWithDone = false
 
@@ -31,7 +32,8 @@ final class EditorWindowController: NSObject, NSWindowDelegate {
         settings: @escaping () -> AppSettings,
         captureForMerge: @escaping @MainActor (CaptureMode) async -> CGImage?,
         onDone: @escaping @MainActor (CGImage) -> Void,
-        onDiscard: @escaping @MainActor (CGImage) -> Void
+        onDiscard: @escaping @MainActor (CGImage) -> Void,
+        onCopy: @escaping @MainActor (CGImage) -> Void
     ) {
         model = EditorModel(image: image, pointScale: pointScale, stylesStore: stylesStore, ocr: ocr)
         self.folderStore = folderStore
@@ -39,7 +41,9 @@ final class EditorWindowController: NSObject, NSWindowDelegate {
         self.captureForMerge = captureForMerge
         self.onDone = onDone
         self.onDiscard = onDiscard
+        self.onCopy = onCopy
         super.init()
+        model.requestCopy = { [weak self] in self?.copy() } // ⌘C in the canvas
         window = makeWindow()
     }
 
@@ -73,6 +77,7 @@ final class EditorWindowController: NSObject, NSWindowDelegate {
 
         let actions = EditorActions(
             saveAs: { [weak self] in self?.saveAs() },
+            copy: { [weak self] in self?.copy() },
             done: { [weak self] in self?.done() },
             mergeImport: { [weak self] in self?.importImage() },
             mergeCapture: { [weak self] mode in self?.captureImage(mode) }
@@ -87,7 +92,23 @@ final class EditorWindowController: NSObject, NSWindowDelegate {
         if !finishedWithDone, let image = model.flattened() { onDiscard(image) }
         model.onChange = nil
         model.focusCanvas = nil
+        model.requestCopy = nil
         onClose?(self)
+    }
+
+    // MARK: Copy
+
+    /// Copies the edited image (annotations flattened in) to the clipboard and leaves the editor open.
+    private func copy() {
+        // A text field still open holds text that isn't in the document yet; closing it commits that text first.
+        window?.makeFirstResponder(nil)
+        model.focusCanvas?()
+
+        guard let image = model.flattened() else {
+            CaptureAlerts.presentInfo(title: "Couldn't copy", message: "The edited image couldn't be rendered.", style: .warning)
+            return
+        }
+        onCopy(image)
     }
 
     // MARK: Done

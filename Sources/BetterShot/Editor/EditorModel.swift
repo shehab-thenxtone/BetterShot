@@ -53,6 +53,8 @@ final class EditorModel {
     @ObservationIgnored var onChange: (() -> Void)?
     /// Lets toolbar actions hand keyboard focus back to the canvas so tool shortcuts keep working.
     @ObservationIgnored var focusCanvas: (() -> Void)?
+    /// Copies the edited image to the clipboard; the window sets it so ⌘C in the canvas reaches it.
+    @ObservationIgnored var requestCopy: (() -> Void)?
 
     init(image: CGImage, pointScale: CGFloat, stylesStore: UserDefaultsToolStylesStore, ocr: any OCRProvider) {
         history = UndoHistory(initial: EditorState(image: image, pointScale: pointScale))
